@@ -38,6 +38,7 @@
       maintenance: [],
       modifications: [],
       expenses: [],
+      reminders: [],
     };
   }
 
@@ -54,6 +55,7 @@
     v.maintenance = Array.isArray(raw.maintenance) ? raw.maintenance : [];
     v.modifications = Array.isArray(raw.modifications) ? raw.modifications : [];
     v.expenses = Array.isArray(raw.expenses) ? raw.expenses : [];
+    v.reminders = Array.isArray(raw.reminders) ? raw.reminders : [];
     return v;
   }
 
@@ -92,6 +94,10 @@
       const d = new Date(now.getFullYear(), now.getMonth() - n, Math.min(14, 28));
       return d.toISOString().slice(0, 10);
     };
+    const daysAgo = (n) => {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - n);
+      return d.toISOString().slice(0, 10);
+    };
 
     const v1 = emptyVehicle();
     Object.assign(v1, {
@@ -124,6 +130,11 @@
       { id: uid(), date: monthsAgo(1), category: "Maintenance", description: "Coolant system refresh", amount: 180 },
       { id: uid(), date: monthsAgo(1), category: "Fuel", description: "Monthly fuel", amount: 310 },
     ];
+    v1.reminders = [
+      { id: uid(), name: "Oil & filter change", intervalMonths: 6, intervalMiles: 3000, lastDate: daysAgo(175), lastOdometer: 126900, notes: "Full synthetic 10W-40" },
+      { id: uid(), name: "Coolant flush", intervalMonths: 24, intervalMiles: 30000, lastDate: daysAgo(350), lastOdometer: 116000, notes: "" },
+      { id: uid(), name: "Timing belt inspection", intervalMonths: 0, intervalMiles: 60000, lastDate: "", lastOdometer: "", notes: "Check for wear at next service" },
+    ];
 
     const v2 = emptyVehicle();
     Object.assign(v2, {
@@ -151,6 +162,11 @@
       { id: uid(), date: monthsAgo(2), category: "Maintenance", description: "Rotation + alignment", amount: 130 },
       { id: uid(), date: monthsAgo(1), category: "Registration", description: "Annual registration", amount: 210 },
       { id: uid(), date: monthsAgo(1), category: "Fuel", description: "Monthly fuel", amount: 160 },
+    ];
+    v2.reminders = [
+      { id: uid(), name: "Tire rotation", intervalMonths: 6, intervalMiles: 7500, lastDate: monthsAgo(8), lastOdometer: 68000, notes: "" },
+      { id: uid(), name: "Oil change", intervalMonths: 12, intervalMiles: 10000, lastDate: monthsAgo(4), lastOdometer: 70400, notes: "Dealer service" },
+      { id: uid(), name: "Registration renewal", intervalMonths: 12, intervalMiles: 0, lastDate: daysAgo(340), lastOdometer: "", notes: "" },
     ];
 
     const v3 = emptyVehicle();
@@ -181,6 +197,10 @@
       { id: uid(), date: monthsAgo(1), category: "Maintenance", description: "Rear brake pads", amount: 310 },
       { id: uid(), date: monthsAgo(1), category: "Modification", description: "Winch + skids", amount: 1600 },
       { id: uid(), date: monthsAgo(1), category: "Fuel", description: "Monthly fuel", amount: 265 },
+    ];
+    v3.reminders = [
+      { id: uid(), name: "Oil change", intervalMonths: 6, intervalMiles: 5000, lastDate: monthsAgo(1), lastOdometer: 40600, notes: "" },
+      { id: uid(), name: "Brake fluid bleed", intervalMonths: 24, intervalMiles: 30000, lastDate: "", lastOdometer: "", notes: "Off-road use: shorten interval" },
     ];
 
     return { vehicles: [v1, v2, v3] };

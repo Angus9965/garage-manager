@@ -6,7 +6,7 @@
   "use strict";
 
   const { uid, emptyVehicle, load, save, demoData, CATEGORY_COLORS } = window.GarageStorage;
-  const { barChart, donutChart } = window.GarageCharts;
+  const { barChart, donutChart, areaChart } = window.GarageCharts;
 
   const CATEGORIES = [
     "Fuel",
@@ -86,6 +86,148 @@
     return state.data.vehicles.reduce((s, v) => s + vehicleTotalSpent(v), 0);
   }
 
+  function costPerMile(v) {
+    return v.mileage > 0 ? vehicleTotalSpent(v) / v.mileage : 0;
+  }
+
+  function addMonths(dateIso, months) {
+    const d = new Date(dateIso + (dateIso.length === 10 ? "T12:00:00" : ""));
+    if (isNaN(d.getTime())) return null;
+    const target = new Date(d.getFullYear(), d.getMonth() + Number(months), d.getDate());
+    return target;
+  }
+
+  const REMINDER_SOON_DAYS = 30;
+  const REMINDER_SOON_MILES = 500;
+
+  /**
+   * Compute the urgency of a reminder against today's date and vehicle mileage.
+   * @returns {{status:"overdue"|"soon"|"ok"|"unset", detail:string, nextDate:Date|null, nextMiles:number|null}}
+   */
+  function reminderInfo(vehicle, reminder) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    let nextDate = null;
+    let nextMiles = null;
+    const parts = [];
+
+    if (Number(reminder.intervalMonths) > 0 && reminder.lastDate) {
+      nextDate = addMonths(reminder.lastDate, reminder.intervalMonths);
+    }
+    if (Number(reminder.intervalMiles) > 0 && reminder.lastOdometer !== "" && reminder.lastOdometer != null) {
+      nextMiles = Number(reminder.lastOdometer) + Number(reminder.intervalMiles);
+    }
+
+    let status = "ok";
+    if (!reminder.lastDate && !reminder.lastOdometer) {
+      status = "unset";
+      if (Number(reminder.intervalMonths) > 0) parts.push(`every ${reminder.intervalMonths} mo`);
+      if (Number(reminder.intervalMiles) > 0) parts.push(`every ${num(reminder.intervalMiles)} mi`);
+      parts.push("log the last service to start tracking");
+    } else {
+      if (nextDate) {
+        const days = Math.round((nextDate.getTime() - today.getTime()) / 86400000);
+        if (days < 0) {
+          status = "overdue";
+          parts.push(`${-days} day${days === -1 ? "" : "s"} overdue`);
+        } else if (days <= REMINDER_SOON_DAYS) {
+          status = status === "overdue" ? "overdue" : "soon";
+          parts.push(`due in ${days} day${days === 1 ? "" : "s"}`);
+        } else {
+          parts.push(`due ${fmtDate(nextDate.toISOString().slice(0, 10))}`);
+        }
+      }
+      if (nextMiles != null) {
+        const diff = nextMiles - Number(vehicle.mileage);
+        if (diff <= 0) {
+          status = "overdue";
+          parts.push(`${num(-diff)} mi overdue`);
+        } else if (diff <= REMINDER_SOON_MILES) {
+          if (status !== "overdue") status = "soon";
+          parts.push(`due in ${num(diff)} mi`);
+        } else {
+          parts.push(`due in ${num(diff)} mi`);
+        }
+      }
+    }
+
+    return { status, detail: parts.join(" · "), nextDate, nextMiles };
+  }
+
+  function collectReminderItems() {
+    const items = [];
+    state.data.vehicles.forEach((v) =>
+      (v.reminders || []).forEach((r) => {
+        const info = reminderInfo(v, r);
+        items.push({ vehicle: v, reminder: r, info });
+      })
+    );
+    const order = { overdue: 0, soon: 1, ok: 2, unset: 3 };
+    items.sort((a, b) => {
+      if (order[a.info.status] !== order[b.info.status]) return order[a.info.status] - order[b.info.status];
+      const aDate = a.info.nextDate ? a.info.nextDate.getTime() : Infinity;
+      const bDate = b.info.nextDate ? b.info.nextDate.getTime() : Infinity;
+      return aDate - bDate;
+    });
+    return items;
+  }
+
+  function vehicleAlertStatus(v) {
+    let worst = null;
+    const order = { overdue: 0, soon: 1 };
+    (v.reminders || []).forEach((r) => {
+      const info = reminderInfo(v, r);
+      if (info.status === "overdue" || info.status === "soon") {
+        if (!worst || order[info.status] < order[worst]) worst = info.status;
+      }
+    });
+    return worst;
+  }
+
+  function exportData() {
+    try {
+      const blob = new Blob([JSON.stringify(state.data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `garage-backup-${todayISO()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast("Backup downloaded");
+    } catch (err) {
+      toast("Export failed", "error");
+    }
+  }
+
+  function importData(file) {
+    const reader = new FileReader();
+    reader.onerror = () => toast("Could not read file", "error");
+    reader.onload = async () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        if (!parsed || !Array.isArray(parsed.vehicles)) throw new Error("bad format");
+        const count = parsed.vehicles.length;
+        const ok = await confirmDialog({
+          title: "Import backup",
+          message: `Replace your current garage with <b>${count} vehicle${count === 1 ? "" : "s"}</b> from this backup? Your current data will be overwritten.`,
+          confirmLabel: "Import",
+        });
+        if (!ok) return;
+        state.data = { vehicles: parsed.vehicles };
+        window.GarageStorage.save(state.data);
+        state.data = window.GarageStorage.load();
+        render();
+        toast(`Imported ${count} vehicle${count === 1 ? "" : "s"}`);
+      } catch (err) {
+        toast("Invalid backup file", "error");
+      }
+    };
+    reader.readAsText(file);
+  }
+
   function lastEntryDate(v, list) {
     const dates = (v[list] || []).map((e) => e.date).filter(Boolean).sort();
     return dates.length ? fmtDate(dates[dates.length - 1]) : null;
@@ -106,6 +248,10 @@
     back: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',
     car: '<svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11"/><path d="M3 16v-3a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3"/><circle cx="7.5" cy="16.5" r="1.6"/><circle cx="16.5" cy="16.5" r="1.6"/></svg>',
     check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    bell: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>',
+    download: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+    upload: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9m0 0 4 4m-4-4-4 4"/><path d="M4 7V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>',
     gauge: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 14a8 8 0 1 1 16 0"/><path d="M12 14 16 9"/><circle cx="12" cy="14" r="1.4" fill="currentColor"/></svg>',
   };
 
@@ -309,13 +455,40 @@
     const byCategory = categorySpend(all);
     const catTotal = byCategory.reduce((s, c) => s + c.value, 0);
 
+    const alertItems = collectReminderItems().filter((i) => i.info.status === "overdue" || i.info.status === "soon");
+
     app.innerHTML = `
       <div class="page-head">
         <div>
           <h1 class="page-title">My Garage</h1>
           <p class="page-sub">${all.length ? `${all.length} vehicle${all.length > 1 ? "s" : ""} · ${money(totalSpent)} tracked in expenses` : "Keep every machine in peak condition."}</p>
         </div>
+        <div class="backup-buttons">
+          <button class="btn btn-ghost btn-sm" id="export-btn" type="button" title="Download a JSON backup of your garage">${ICONS.download} Export</button>
+          <button class="btn btn-ghost btn-sm" id="import-btn" type="button" title="Restore from a JSON backup">${ICONS.upload} Import</button>
+          <input type="file" id="import-file" accept="application/json,.json" hidden />
+        </div>
       </div>
+
+      ${alertItems.length ? `
+      <div class="attention-panel" id="attention-panel">
+        <div class="attention-head">
+          <h2 class="panel-title">${ICONS.bell} Needs Attention</h2>
+        </div>
+        <div class="attention-list">
+          ${alertItems.slice(0, 6).map((item) => {
+            const color = item.info.status === "overdue" ? "var(--accent)" : "var(--amber)";
+            return `
+            <a class="attention-row" href="#/vehicle/${item.vehicle.id}/reminders">
+              <span class="attention-dot" style="background:${color}"></span>
+              <span class="attention-name">${esc(item.reminder.name)}</span>
+              <span class="attention-vehicle">${esc(item.vehicle.name)}</span>
+              <span class="pill ${item.info.status === "overdue" ? "pill-overdue" : "pill-soon"}">${esc(item.info.detail)}</span>
+            </a>`;
+          }).join("")}
+          ${alertItems.length > 6 ? `<div class="attention-more">+ ${alertItems.length - 6} more on vehicle pages</div>` : ""}
+        </div>
+      </div>` : ""}
 
       <div class="stats-grid">
         <div class="stat-card" style="--stat-color: #e10600;">
@@ -402,7 +575,7 @@
 
     if (all.length) {
       const monthlyHost = document.getElementById("chart-monthly");
-      const monthlyChart = barChart(monthly);
+      const monthlyChart = areaChart(monthly);
       if (monthlyChart.childNodes.length) monthlyHost.appendChild(monthlyChart);
       else monthlyHost.innerHTML = '<div class="chart-empty">No expenses logged yet — add expenses on a vehicle page.</div>';
 
@@ -450,6 +623,16 @@
       });
     }
 
+    document.getElementById("export-btn").addEventListener("click", exportData);
+    const importBtn = document.getElementById("import-btn");
+    const importFile = document.getElementById("import-file");
+    importBtn.addEventListener("click", () => importFile.click());
+    importFile.addEventListener("change", () => {
+      const file = importFile.files && importFile.files[0];
+      if (file) importData(file);
+      importFile.value = "";
+    });
+
     bindCardActions();
   }
 
@@ -467,11 +650,17 @@
 
   function vehicleCard(v) {
     const spent = vehicleTotalSpent(v);
+    const alert = vehicleAlertStatus(v);
+    const lastService = lastEntryDate(v, "maintenance");
+    const alertChip = alert
+      ? `<span class="card-alert ${alert === "overdue" ? "is-overdue" : "is-soon"}">${alert === "overdue" ? "Service overdue" : "Service due soon"}</span>`
+      : "";
     return `
       <article class="vehicle-card" data-id="${v.id}">
         <div class="card-media">
           ${v.image ? `<img src="${esc(v.image)}" alt="${esc(v.name)}" loading="lazy" />` : CAR_SILHOUETTE}
           <span class="card-badge">${esc(String(v.year))}</span>
+          ${alertChip}
           <div class="card-actions">
             <button class="btn btn-icon" data-action="edit" title="Edit vehicle" aria-label="Edit ${esc(v.name)}">${ICONS.pencil}</button>
             <button class="btn btn-icon" data-action="delete" title="Delete vehicle" aria-label="Delete ${esc(v.name)}">${ICONS.trash}</button>
@@ -483,7 +672,7 @@
           <div class="card-meta">
             <div><span>Mileage</span><b>${num(v.mileage)} mi</b></div>
             <div><span>Spent</span><b>${money(spent)}</b></div>
-            <div><span>Log entries</span><b>${v.maintenance.length + v.modifications.length}</b></div>
+            <div><span>Last service</span><b>${lastService || "—"}</b></div>
           </div>
         </a>
       </article>`;
@@ -574,6 +763,7 @@
         ${tabBtn("maintenance", "Maintenance", v.maintenance.length)}
         ${tabBtn("modifications", "Modifications", v.modifications.length)}
         ${tabBtn("expenses", "Expenses", v.expenses.length)}
+        ${tabBtn("reminders", "Reminders", (v.reminders || []).length)}
       </div>
 
       <div id="tab-content"></div>
@@ -596,6 +786,7 @@
     const host = document.getElementById("tab-content");
     if (tab === "maintenance") renderMaintenanceTab(host, v);
     else if (tab === "modifications") renderModificationsTab(host, v);
+    else if (tab === "reminders") renderRemindersTab(host, v);
     else renderExpensesTab(host, v);
   }
 
@@ -730,7 +921,7 @@
 
     if (v.expenses.length) {
       const monthlyHost = document.getElementById("chart-v-monthly");
-      const monthlyChart = barChart(monthlySpend([v]));
+      const monthlyChart = areaChart(monthlySpend([v]));
       if (monthlyChart.childNodes.length) monthlyHost.appendChild(monthlyChart);
       else monthlyHost.innerHTML = '<div class="chart-empty">Nothing in the last 12 months.</div>';
 
@@ -925,6 +1116,179 @@
   function showError(el, message) {
     el.textContent = message;
     return null;
+  }
+
+  const REMINDER_STATUS_META = {
+    overdue: { label: "Overdue", cls: "pill-overdue" },
+    soon: { label: "Due soon", cls: "pill-soon" },
+    ok: { label: "On track", cls: "pill-ok" },
+    unset: { label: "Not started", cls: "pill-unset" },
+  };
+
+  function renderRemindersTab(host, v) {
+    const items = (v.reminders || []).map((r) => ({ reminder: r, info: reminderInfo(v, r) }));
+    const order = { overdue: 0, soon: 1, ok: 2, unset: 3 };
+    items.sort((a, b) => order[a.info.status] - order[b.info.status]);
+
+    host.innerHTML = `
+      <div class="section-head">
+        <h2>Service Reminders</h2>
+        <button class="btn btn-primary" id="add-reminder" type="button">+ Add reminder</button>
+      </div>
+      ${items.length ? `
+      <div class="entry-list">
+        ${items.map(({ reminder: r, info }) => {
+          const meta = REMINDER_STATUS_META[info.status];
+          const interval = [
+            Number(r.intervalMonths) > 0 ? `every ${esc(String(r.intervalMonths))} mo` : "",
+            Number(r.intervalMiles) > 0 ? `every ${num(r.intervalMiles)} mi` : "",
+          ].filter(Boolean).join(" or ") || "no interval set";
+          const lastDone = r.lastDate
+            ? `Last done ${fmtDate(r.lastDate)}${r.lastOdometer !== "" && r.lastOdometer != null ? ` at ${num(r.lastOdometer)} mi` : ""}`
+            : "Never logged";
+          return `
+          <div class="entry-row reminder-row" data-reminder-id="${r.id}">
+            <div class="entry-icon ${info.status === "overdue" ? "" : info.status === "soon" ? "amber" : "green"}">${ICONS.bell}</div>
+            <div class="entry-main">
+              <div class="entry-title">${esc(r.name)}</div>
+              <div class="entry-desc">${esc(lastDone)} · ${interval}${r.notes ? ` — ${esc(r.notes)}` : ""}</div>
+              <div class="entry-tags">
+                <span class="pill ${meta.cls}">${meta.label}</span>
+                <span class="pill">${esc(info.detail)}</span>
+              </div>
+            </div>
+            <div class="entry-actions">
+              <button class="btn btn-icon" data-action="done-reminder" title="Mark done today" aria-label="Mark done today">${ICONS.check}</button>
+              <button class="btn btn-icon" data-action="edit-reminder" title="Edit" aria-label="Edit reminder">${ICONS.pencil}</button>
+              <button class="btn btn-icon" data-action="delete-reminder" title="Delete" aria-label="Delete reminder">${ICONS.trash}</button>
+            </div>
+          </div>`;
+        }).join("")}
+      </div>` : `
+      <div class="empty-state">
+        <div class="empty-icon">${ICONS.bell}</div>
+        <h3>No reminders yet</h3>
+        <p>Set date and mileage intervals for oil changes, registrations and inspections — the dashboard will flag what's due.</p>
+        <div class="empty-actions"><button class="btn btn-primary" id="add-reminder-empty" type="button">Add first reminder</button></div>
+      </div>`}
+    `;
+
+    const addBtn = host.querySelector("#add-reminder");
+    const addBtnEmpty = host.querySelector("#add-reminder-empty");
+    if (addBtn) addBtn.addEventListener("click", () => openReminderForm(v));
+    if (addBtnEmpty) addBtnEmpty.addEventListener("click", () => openReminderForm(v));
+
+    host.querySelectorAll(".reminder-row").forEach((row) => {
+      const rid = row.dataset.reminderId;
+      const reminder = v.reminders.find((x) => x.id === rid);
+      if (!reminder) return;
+      row.querySelector('[data-action="edit-reminder"]').addEventListener("click", () => openReminderForm(v, reminder));
+      row.querySelector('[data-action="done-reminder"]').addEventListener("click", () => {
+        reminder.lastDate = todayISO();
+        reminder.lastOdometer = v.mileage;
+        persist();
+        renderVehicle(v.id);
+        toast(`"${reminder.name}" marked as done today`);
+      });
+      row.querySelector('[data-action="delete-reminder"]').addEventListener("click", async () => {
+        const ok = await confirmDialog({
+          title: "Delete reminder",
+          message: `Delete the <b>${esc(reminder.name)}</b> reminder?`,
+        });
+        if (!ok) return;
+        v.reminders = v.reminders.filter((x) => x.id !== rid);
+        persist();
+        renderVehicle(v.id);
+        toast("Reminder deleted");
+      });
+    });
+  }
+
+  function openReminderForm(vehicle, reminder) {
+    const isEdit = Boolean(reminder);
+    const r = reminder || { id: uid(), name: "", intervalMonths: "", intervalMiles: "", lastDate: "", lastOdometer: "", notes: "" };
+
+    const overlay = openModal(`
+      <div class="modal-head">
+        <h3 class="modal-title">${isEdit ? "Edit Reminder" : "Add Reminder"} — ${esc(vehicle.name)}</h3>
+        <button class="btn btn-icon btn-ghost" data-close type="button" aria-label="Close">✕</button>
+      </div>
+      <form id="reminder-form" novalidate>
+        <div class="modal-body">
+          <div class="form-grid">
+            <div class="form-field full">
+              <label for="rf-name">What should be serviced? <span class="req">*</span></label>
+              <input id="rf-name" name="name" type="text" placeholder="Oil change, registration, inspection…" value="${esc(r.name)}" maxlength="80" required />
+            </div>
+            <div class="form-field">
+              <label for="rf-months">Every (months)</label>
+              <input id="rf-months" name="intervalMonths" type="number" min="0" max="240" step="1" value="${esc(r.intervalMonths)}" />
+            </div>
+            <div class="form-field">
+              <label for="rf-miles">Every (miles)</label>
+              <input id="rf-miles" name="intervalMiles" type="number" min="0" step="100" value="${esc(r.intervalMiles)}" />
+            </div>
+            <div class="form-field">
+              <label for="rf-lastdate">Last done on</label>
+              <input id="rf-lastdate" name="lastDate" type="date" value="${esc(r.lastDate)}" />
+            </div>
+            <div class="form-field">
+              <label for="rf-lastodo">Last done at (mi)</label>
+              <input id="rf-lastodo" name="lastOdometer" type="number" min="0" step="1" value="${esc(r.lastOdometer)}" />
+            </div>
+            <div class="form-field full">
+              <label for="rf-notes">Notes</label>
+              <textarea id="rf-notes" name="notes" placeholder="Parts, torque specs, shop…">${esc(r.notes || "")}</textarea>
+            </div>
+          </div>
+          <p class="form-error" id="rf-error"></p>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+          <button class="btn btn-primary" type="submit">${isEdit ? "Save Changes" : "Add Reminder"}</button>
+        </div>
+      </form>
+    `);
+
+    overlay.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeModal));
+
+    overlay.querySelector("#reminder-form").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const f = ev.target;
+      const name = f.elements.name.value.trim();
+      const intervalMonths = f.elements.intervalMonths.value === "" ? "" : parseInt(f.elements.intervalMonths.value, 10);
+      const intervalMiles = f.elements.intervalMiles.value === "" ? "" : parseInt(f.elements.intervalMiles.value, 10);
+      const errorEl = overlay.querySelector("#rf-error");
+
+      if (!name) return showError(errorEl, "A name is required.");
+      if ((intervalMonths === "" || intervalMonths === 0) && (intervalMiles === "" || intervalMiles === 0)) {
+        return showError(errorEl, "Set a months interval, a miles interval, or both.");
+      }
+      if (isNaN(intervalMonths) || intervalMonths < 0) return showError(errorEl, "Months interval must be a positive number.");
+      if (isNaN(intervalMiles) || intervalMiles < 0) return showError(errorEl, "Miles interval must be a positive number.");
+
+      const record = {
+        id: r.id,
+        name,
+        intervalMonths,
+        intervalMiles,
+        lastDate: f.elements.lastDate.value || "",
+        lastOdometer: f.elements.lastOdometer.value === "" ? "" : parseInt(f.elements.lastOdometer.value, 10),
+        notes: f.elements.notes.value.trim(),
+      };
+
+      if (isEdit) {
+        const idx = vehicle.reminders.findIndex((x) => x.id === r.id);
+        if (idx >= 0) vehicle.reminders[idx] = record;
+      } else {
+        vehicle.reminders.push(record);
+      }
+
+      persist();
+      closeModal();
+      renderVehicle(vehicle.id);
+      toast(isEdit ? "Reminder updated" : "Reminder added");
+    });
   }
 
   const ENTRY_META = {

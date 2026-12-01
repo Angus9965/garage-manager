@@ -193,5 +193,94 @@
     return nice * mag;
   }
 
-  window.GarageCharts = { barChart, donutChart };
+  /**
+   * Area/line chart with gradient fill.
+   * @param {Array<{label:string, value:number}>} items
+   */
+  function areaChart(items) {
+    const width = 640;
+    const height = 260;
+    const pad = { top: 20, right: 14, bottom: 34, left: 52 };
+    const innerW = width - pad.left - pad.right;
+    const innerH = height - pad.top - pad.bottom;
+
+    const svg = el("svg", {
+      viewBox: `0 0 ${width} ${height}`,
+      class: "chart-svg",
+      role: "img",
+      "aria-label": "Area chart",
+    });
+
+    const max = Math.max(...items.map((i) => i.value), 0);
+    const niceMax = niceCeil(max);
+    const yCount = 4;
+
+    const defs = el("defs", {});
+    const grad = el("linearGradient", { id: "areaGrad", x1: 0, y1: 0, x2: 0, y2: 1 });
+    grad.appendChild(el("stop", { offset: "0%", "stop-color": BAR, "stop-opacity": 0.45 }));
+    grad.appendChild(el("stop", { offset: "100%", "stop-color": BAR, "stop-opacity": 0.02 }));
+    defs.appendChild(grad);
+    svg.appendChild(defs);
+
+    for (let i = 0; i <= yCount; i++) {
+      const yVal = (niceMax / yCount) * i;
+      const y = pad.top + innerH - (innerH * i) / yCount;
+      svg.appendChild(
+        el("line", { x1: pad.left, y1: y, x2: width - pad.right, y2: y, stroke: GRID, "stroke-width": 1 })
+      );
+      const label = el("text", {
+        x: pad.left - 8, y: y + 4, "text-anchor": "end", "font-size": 10, fill: TEXT_FAINT,
+      });
+      label.textContent = fmt(yVal);
+      svg.appendChild(label);
+    }
+
+    const n = items.length;
+    const xFor = (idx) => pad.left + (n === 1 ? innerW / 2 : (innerW * idx) / (n - 1));
+    const yFor = (val) => pad.top + innerH - (niceMax === 0 ? 0 : (val / niceMax) * innerH);
+
+    const linePts = items.map((it, idx) => `${xFor(idx)},${yFor(it.value)}`).join(" ");
+    const areaPts = `${pad.left},${pad.top + innerH} ${linePts} ${pad.left + innerW},${pad.top + innerH}`;
+
+    svg.appendChild(el("polygon", { points: areaPts, fill: "url(#areaGrad)" }));
+
+    const labels = new Set();
+    items.forEach((it, idx) => {
+      const keep = n <= 8 || idx === 0 || idx === n - 1 || idx % Math.ceil(n / 8) === 0;
+      if (keep) labels.add(idx);
+    });
+    items.forEach((it, idx) => {
+      if (labels.has(idx)) {
+        const xLabel = el("text", {
+          x: xFor(idx), y: height - pad.bottom + 16, "text-anchor": "middle", "font-size": 10, fill: TEXT_DIM,
+        });
+        xLabel.textContent = it.label;
+        svg.appendChild(xLabel);
+      }
+    });
+
+    svg.appendChild(
+      el("polyline", {
+        points: linePts,
+        fill: "none",
+        stroke: BAR,
+        "stroke-width": 2.5,
+        "stroke-linejoin": "round",
+        "stroke-linecap": "round",
+      })
+    );
+
+    items.forEach((it, idx) => {
+      if (it.value <= 0 && idx !== 0 && idx !== n - 1) return;
+      const dot = el("circle", { cx: xFor(idx), cy: yFor(it.value), r: 3.5, fill: "#0b0d10", stroke: BAR, "stroke-width": 2 });
+      const title = el("title", {});
+      title.textContent = `${it.label}: ${fmt(it.value)}`;
+      dot.appendChild(title);
+      svg.appendChild(dot);
+    });
+
+    return svg;
+  }
+
+  window.GarageCharts = { barChart, donutChart, areaChart };
 })();

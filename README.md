@@ -18,6 +18,11 @@ browser.
 - **Expenses** — categorized costs (fuel, maintenance, modification, repair, insurance,
   registration, other) with per-vehicle totals, monthly trend chart and category
   breakdown.
+- **Service reminders** — per-vehicle reminders with month and/or mileage intervals.
+  The dashboard shows a "Needs attention" panel with overdue/due-soon items, vehicle
+  cards carry alert chips, and each reminder can be marked as done in one click.
+- **Backup & restore** — one-click JSON export of the whole garage and import with
+  confirmation, so your data survives cleared browser storage.
 - **Search & filtering** — live text search plus make filter and six sort options.
 - **Persistence** — everything is saved to `localStorage`; uploaded photos are
   downscaled and stored as compressed JPEG data URLs. A one-click demo garage is

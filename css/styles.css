@@ -777,3 +777,88 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.7); cur
   .modal { max-height: calc(100dvh - 20px); }
   .profile-name { font-size: 1.5rem; }
 }
+
+/* ============================================================
+   v2 — attention panel, reminders, backup, polish
+   ============================================================ */
+
+.backup-buttons { display: flex; gap: 8px; align-items: center; }
+
+.attention-panel {
+  background: linear-gradient(120deg, rgba(225, 6, 0, 0.08), rgba(255, 184, 0, 0.05) 70%);
+  border: 1px solid rgba(225, 6, 0, 0.28);
+  border-radius: var(--radius);
+  padding: 16px 20px 12px;
+  margin-bottom: 26px;
+}
+.attention-head .panel-title { margin-bottom: 10px; color: #ff8a84; }
+.attention-head .panel-title svg { color: var(--accent); }
+
+.attention-list { display: flex; flex-direction: column; }
+.attention-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 6px;
+  transition: background 0.12s;
+  min-width: 0;
+}
+.attention-row:last-of-type { border-bottom: none; }
+.attention-row:hover { background: rgba(255, 255, 255, 0.04); }
+.attention-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+.attention-name { font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attention-vehicle { color: var(--text-faint); font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attention-row .pill { margin-left: auto; flex: none; }
+.attention-more { color: var(--text-faint); font-size: 0.78rem; padding: 8px 4px 2px; }
+
+.pill-overdue { color: #ff6b64; border-color: rgba(255, 90, 80, 0.4); background: rgba(255, 90, 80, 0.1); }
+.pill-soon { color: var(--amber); border-color: rgba(255, 184, 0, 0.4); background: rgba(255, 184, 0, 0.1); }
+.pill-ok { color: var(--green); border-color: rgba(46, 204, 143, 0.4); background: rgba(46, 204, 143, 0.08); }
+.pill-unset { color: var(--text-dim); }
+
+.card-alert {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: opacity 0.15s;
+}
+.card-alert::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.card-alert.is-overdue { color: #ff8a84; background: rgba(30, 6, 5, 0.75); border: 1px solid rgba(255, 90, 80, 0.45); }
+.card-alert.is-soon { color: #ffd166; background: rgba(32, 24, 4, 0.75); border: 1px solid rgba(255, 184, 0, 0.45); }
+
+.vehicle-card:hover .card-alert { opacity: 0; }
+.vehicle-card:hover .card-actions { opacity: 1; }
+.card-actions { opacity: 0; }
+
+.reminder-row .entry-actions { gap: 4px; }
+
+/* card entrance animation */
+.vehicle-grid .vehicle-card { animation: cardIn 0.3s ease both; }
+.vehicle-grid .vehicle-card:nth-child(2) { animation-delay: 0.04s; }
+.vehicle-grid .vehicle-card:nth-child(3) { animation-delay: 0.08s; }
+.vehicle-grid .vehicle-card:nth-child(4) { animation-delay: 0.12s; }
+.vehicle-grid .vehicle-card:nth-child(5) { animation-delay: 0.16s; }
+.vehicle-grid .vehicle-card:nth-child(6) { animation-delay: 0.2s; }
+@keyframes cardIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* subtle top accent line on panels */
+.panel, .stat-card, .attention-panel {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.02), rgba(255, 255, 255, 0));
+}
+
+@media (max-width: 640px) {
+  .attention-row { flex-wrap: wrap; }
+  .attention-row .pill { margin-left: 21px; }
+}
