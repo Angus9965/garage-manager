@@ -161,7 +161,7 @@
       "font-size": 20,
       "font-weight": 700,
       fill: "#eef1f5",
-      "font-family": "Rajdhani, Inter, sans-serif",
+      "font-family": "Chakra Petch, Inter, sans-serif",
     });
     centerValue.textContent = fmt(total);
     svg.appendChild(centerValue);

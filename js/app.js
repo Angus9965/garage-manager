@@ -491,23 +491,23 @@
       </div>` : ""}
 
       <div class="stats-grid">
-        <div class="stat-card" style="--stat-color: #e10600;">
-          <div class="stat-label">Vehicles</div>
+        <div class="stat-card" style="--stat-color: #ff2d20;">
+          <div class="stat-head"><span class="stat-label">Vehicles</span><span class="stat-icon">${ICONS.car}</span></div>
           <div class="stat-value">${all.length}</div>
           <div class="stat-hint">${makes.length ? makes.length + " make" + (makes.length > 1 ? "s" : "") : "—"}</div>
         </div>
-        <div class="stat-card" style="--stat-color: #2ecc8f;">
-          <div class="stat-label">Total Expenses</div>
+        <div class="stat-card" style="--stat-color: #34d399;">
+          <div class="stat-head"><span class="stat-label">Total Expenses</span><span class="stat-icon">${ICONS.cash}</span></div>
           <div class="stat-value">${money(totalSpent)}</div>
           <div class="stat-hint">Across all vehicles</div>
         </div>
-        <div class="stat-card" style="--stat-color: #3f8cff;">
-          <div class="stat-label">Avg Mileage</div>
+        <div class="stat-card" style="--stat-color: #60a5fa;">
+          <div class="stat-head"><span class="stat-label">Avg Mileage</span><span class="stat-icon">${ICONS.gauge}</span></div>
           <div class="stat-value">${num(avgMileage)}</div>
           <div class="stat-hint">miles per vehicle</div>
         </div>
-        <div class="stat-card" style="--stat-color: #ffb800;">
-          <div class="stat-label">This Month</div>
+        <div class="stat-card" style="--stat-color: #ffb454;">
+          <div class="stat-head"><span class="stat-label">This Month</span><span class="stat-icon">${ICONS.clock}</span></div>
           <div class="stat-value">${money(monthly.length ? monthly[monthly.length - 1].value : 0)}</div>
           <div class="stat-hint">Spent in ${new Date().toLocaleDateString(undefined, { month: "long" })}</div>
         </div>
